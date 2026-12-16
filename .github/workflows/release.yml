@@ -1,0 +1,77 @@
+# 每次 push 到 main 都自动构建并发布一个新版本。
+# 版本号 = VERSION 文件里的主.次版本 + 本工作流的运行序号，例如 1.1.7。
+# 只改了 Markdown 文档或 LICENSE 的提交不会触发发布；也可以在 Actions 页面手动运行。
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute version
+        id: version
+        run: echo "version=$(tr -d ' \n' < VERSION).${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build universal app
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          swiftc --version
+          ./build.sh dist
+          build/DiskMonitor.app/Contents/MacOS/DiskMonitor --version
+          lipo -archs build/DiskMonitor.app/Contents/MacOS/DiskMonitor
+
+      - name: Write release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          {
+            echo "## 更新内容"
+            if [ -n "$prev" ]; then
+              git log --no-merges --pretty='- %s' "$prev"..HEAD
+            else
+              git log --no-merges --pretty='- %s' -20
+            fi
+            echo
+            echo "## 安装"
+            echo "1. 下载下方的 \`DiskMonitor-$VERSION.zip\`，解压后把 **DiskMonitor.app** 拖到「应用程序」文件夹。"
+            echo "2. App 没有经过 Apple 公证，第一次打开前请在终端运行："
+            echo '   ```'
+            echo '   xattr -dr com.apple.quarantine /Applications/DiskMonitor.app'
+            echo '   ```'
+            echo "3. 打开后在菜单栏找到磁盘图标。建议授予「完全磁盘访问权限」，扫描和清理建议才完整。"
+          } > notes.md
+          cat notes.md
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ZIP="build/DiskMonitor-$VERSION.zip"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$ZIP" --clobber
+          else
+            gh release create "v$VERSION" "$ZIP" --target "$GITHUB_SHA" \
+              --title "DiskMonitor v$VERSION" --notes-file notes.md --latest
+          fi
