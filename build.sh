@@ -28,7 +28,7 @@ cp Info.plist "$APP/Contents/Info.plist"
   "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$APP"
-echo "✅ 已构建：$APP（版本 $APP_VERSION）"
+echo "✅ 已构建：${APP}（版本 ${APP_VERSION}）"
 
 case "${1:-}" in
   install)
@@ -42,6 +42,6 @@ case "${1:-}" in
     ZIP="build/DiskMonitor-$APP_VERSION.zip"
     rm -f "$ZIP"
     ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
-    echo "✅ 已打包：$ZIP"
+    echo "✅ 已打包：${ZIP}"
     ;;
 esac
